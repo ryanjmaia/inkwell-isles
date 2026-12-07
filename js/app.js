@@ -412,7 +412,9 @@
 
   function practice(camp, id, letter) {
     const set = LETTERS[camp], model = set[letter], i = findIsland(camp, id);
-    let stage = 0, fails = 0, timer = null, pad = null, lineNo = 0;
+    let stage = 0, fails = 0, timer = null, pad = null, lineNo = 0, guides = null;
+    const bestKey = camp + ':' + letter;
+    const passMark = () => 78 + (window.GRADER_PASS_SHIFT || 0);
     const cursive = camp === 'cursive';
     show(`
       <div class="topbar">
@@ -427,6 +429,11 @@
           <button class="sk go" id="watch">${ICON.play}<span class="textonly">Watch it</span></button>
         </div>
         <div class="paperwrap">
+          <div class="linebar" id="linebar">
+            <div class="count sk" id="count"></div>
+            <span class="spacer"></span>
+            <button class="sk2" id="guides" aria-pressed="true"></button>
+          </div>
           <div class="pad sk" id="padbox"><canvas id="padc" aria-label="Writing paper"></canvas></div>
           <div class="feedback" id="fb"></div>
         </div>
@@ -462,10 +469,9 @@
         onStrokeStart: () => clearTimeout(timer),
         onStrokeEnd: () => {
           clearTimeout(timer);
-          // Auto-check once the line is filled to the right edge.
-          const last = pad.unitStrokes().pop() || [];
-          const right = Math.max(...last.map((p) => p[0]));
-          if (right > (pad.W - pad.ox) / pad.U - (model.box.w + LETTER_GAP) * 2.2) timer = setTimeout(checkLine, 1600);
+          const n = updateCount();
+          // Auto-check once the line is full (the kid can always tap Done sooner).
+          if (n >= lineInfo().target) timer = setTimeout(checkLine, 1600);
         },
       } : {
         onStrokeStart: () => clearTimeout(timer),
@@ -473,6 +479,41 @@
       });
       pad.penSeen = !!seen;
       pad.ghostDx = lineMode ? 0.15 - model.box.x0 : 0;
+    }
+    // Line mode helpers
+    function lineInfo() {
+      const step = model.box.w + LETTER_GAP;
+      return { step, target: Math.max(3, pad.slots(model.box.w, LETTER_GAP) - 1) };
+    }
+    function splitLine() {
+      const groups = GRADER.splitLetters(pad.unitStrokes());
+      // Only the first letter can be the traced example, and only if it sits in the first slot.
+      const first = groups[0];
+      const isExample = first && (first.x0 + first.x1) / 2 < pad.ghostDx + model.box.x1 + 0.1;
+      return { example: isExample ? [first] : [], own: isExample ? groups.slice(1) : groups };
+    }
+    function updateCount() {
+      if (STAGES[stage].ghost !== 'line' || !pad) return 0;
+      const n = splitLine().own.length, { target } = lineInfo();
+      $('#count').innerHTML = `<b>${Math.min(n, target)}</b> of ${target} <span class="textonly">${esc(letter)}'s</span>`;
+      $('#count').classList.toggle('full', n >= target);
+      return n;
+    }
+    function applyGuides() {
+      const { step, target } = lineInfo();
+      pad.ghostRepeat = guides ? { count: target + 1, step } : null;
+      pad.render();
+      const b = $('#guides');
+      b.innerHTML = `<span class="textonly">Trace guides: </span><b>${guides ? 'On' : 'Off'}</b>`;
+      b.setAttribute('aria-pressed', guides ? 'true' : 'false');
+      b.classList.toggle('go', guides);
+    }
+    function lineHow(intro) {
+      const { target } = lineInfo();
+      const start = intro ? 'Now a whole line, small like on real paper! ' : '';
+      bubble(start + (guides ? `Trace all ${target + 1} of them across the line.` : `Trace the first one, then write ${target} more on your own.`),
+        guides ? `Trace ${target + 1} ${letter}'s!` : `Write ${target} ${letter}'s!`,
+        start + (guides ? `Trace all ${target + 1} of them.` : `Trace the first one, then write ${target} more ${letterName(letter)}s.`));
     }
     function setStage(n) {
       stage = n; fails = 0;
@@ -485,14 +526,22 @@
         makePad(lineMode);
         pad.setModel(model, lineMode ? 'trace' : STAGES[n].ghost);
         drawLetter($('#modelc'), model, { lines: true, start: true });
+        if (lineMode) {
+          // Early on, every slot has a trace guide. Once a kid passes a line
+          // without guides, they start off. Either way, kids can flip it.
+          if (guides === null) guides = !((me.unguided || {})[bestKey]);
+          applyGuides();
+          updateCount();
+          lineHow(true);
+        }
       });
       const lines = [
         [`Let's trace ${letterName(letter)}! Start on the green dot.`, 'Trace it!'],
         ['Now follow the dots.', 'Follow the dots!'],
         ['Just the green dot this time. You got this!', 'Start at the dot!'],
-        [`Now a whole line, small like on real paper. Trace the first one, then write ${letterName(letter)} all the way across.`, 'Trace one, then fill the line!'],
+        null,
       ][n];
-      bubble(lines[0], lines[1], n === 0 ? `Let's write ${letterName(letter)}, like ${model.word}! ${lines[0]}` : lines[0]);
+      if (lines) bubble(lines[0], lines[1], n === 0 ? `Let's write ${letterName(letter)}, like ${model.word}! ${lines[0]}` : lines[0]);
     }
     const chipsHTML = (checks) => checks.map((c, k) =>
       `<div class="chip ${k % 2 ? 'sk2' : 'sk'} ${c.ok ? 'good' : 'fix'}">${c.ok ? '✓ ' : ''}<span class="textonly">${CHECKNAME[c.key]}</span>${me.level === 'listen' && !c.ok ? '•' : ''}</div>`).join('');
@@ -500,7 +549,8 @@
     // Big letter: pass to move on to the next step.
     function checkBig() {
       clearTimeout(timer);
-      if (!pad.hasInk()) return;
+      if (pad.locked) return;            // already checking, or Blot is drawing
+      if (!pad.hasInk()) { say('Write your letter first, then tap the check!'); nudge(); return; }
       const r = GRADER.grade(pad.unitStrokes(), model, STAGES[stage].level);
       logAttempt(camp, letter, 'practice', stage, r);
       $('#fb').innerHTML = chipsHTML(r.checks) + `<div class="score">${r.score}%</div>`;
@@ -521,25 +571,30 @@
     }
 
     // Full line: split into letters, score each, report a line percentage.
+    function nudge() {
+      const b = $('#padbox'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
+      setTimeout(() => b.classList.remove('shake'), 500);
+    }
     function checkLine(manual) {
       clearTimeout(timer);
-      if (!pad.hasInk()) return;
-      const groups = GRADER.splitLetters(pad.unitStrokes());
-      const exampleEnd = pad.ghostDx + model.box.x1 + 0.25;
-      const example = groups.filter((g) => g.x0 < exampleEnd);
-      const own = groups.filter((g) => g.x0 >= exampleEnd);
-      const room = pad.slots(model.box.w, LETTER_GAP) - 1;
-      const want = Math.max(3, room - 2);
-      if (own.length < want && !manual) return;
-      if (own.length < Math.min(3, want)) { const t = TIPS.fillLine; bubble(t[0], t[1]); return; }
-      const results = own.map((g) => ({ g, r: GRADER.grade(g.strokes, model, 'strict') }));
-      results.forEach(({ r }) => logAttempt(camp, letter, 'line', 3, r));
+      if (pad.locked) return;            // already checked; the result is on screen
+      const { example, own } = splitLine();
+      const { target } = lineInfo();
+      if (!own.length) {
+        // Always speak this one, even at Read level, so Done never feels dead.
+        const t = ['Write your own letters after the first one, then tap the check!', 'Keep writing!'];
+        bubble(t[0], t[1]); if (me.level === 'read') say(t[0]); nudge(); return;
+      }
+      if (own.length < target - 1 && !manual) return;
+      const want = target;
+      const results = own.map((g) => ({ g, r: GRADER.grade(g.strokes, model, guides ? 'easy' : 'strict') }));
+      results.forEach(({ r }) => logAttempt(camp, letter, guides ? 'line-guided' : 'line', 3, r));
       // Letters jammed together look like one wide blob.
       const crowded = own.some((g) => g.x1 - g.x0 > model.box.w * 1.75);
       let pct = Math.round(results.reduce((t, x) => t + x.r.score, 0) / results.length);
-      if (own.length < want) pct = Math.round(pct * own.length / want);   // a short line can't score full marks
+      if (own.length < want - 1) pct = Math.round(pct * own.length / want);   // a short line can't score full marks
       const stars = pct >= 90 ? 3 : pct >= 80 ? 2 : pct >= 65 ? 1 : 0;
-      pad.setMarks(own.map((g, k) => ({ x0: g.x0, x1: g.x1, good: results[k].r.score >= 78, label: me.level === 'listen' ? '' : results[k].r.score + '' })).concat(
+      pad.setMarks(own.map((g, k) => ({ x0: g.x0, x1: g.x1, good: results[k].r.score >= passMark(), label: me.level === 'listen' ? '' : results[k].r.score + '' })).concat(
         example.map((g) => ({ x0: g.x0, x1: g.x1, good: true, label: '' }))));
       pad.locked = true;
       // Most common problem across the line
@@ -547,17 +602,22 @@
       results.forEach(({ r }) => r.tips.forEach((t, k) => { if (k === 0) count[t] = (count[t] || 0) + 1; }));
       let top = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
       if (crowded) top = 'spacing';
-      const good = results.filter((x) => x.r.score >= 78).length;
+      if (own.length < want - 1) top = 'fillLine';
+      const good = results.filter((x) => x.r.score >= passMark()).length;
       $('#fb').innerHTML = `<div class="score big">${pct}%</div>${starsHTML(stars)}<div class="chip sk good">${good} of ${results.length} <span class="textonly">letters look great</span></div>` +
         (top ? `<div class="chip sk2 fix">${TIPS[top][1]}</div>` : '');
       lineNo++;
-      const prog = progressOf(camp);
-      prog[letter] = Math.max(prog[letter] || 0, stars);
-      me.best = me.best || {};
-      me.best[camp + ':' + letter] = Math.max(me.best[camp + ':' + letter] || 0, pct);
+      const passed = pct >= passMark();
+      // Only lines written without guides count toward stars and best score.
+      if (!guides) {
+        const prog = progressOf(camp);
+        prog[letter] = Math.max(prog[letter] || 0, stars);
+        me.best = me.best || {};
+        me.best[bestKey] = Math.max(me.best[bestKey] || 0, pct);
+        if (passed) { me.unguided = me.unguided || {}; me.unguided[bestKey] = true; }
+      }
       save();
-      const passed = pct >= 78 + (window.GRADER_PASS_SHIFT || 0);
-      const head = pct >= 90 ? 'Whoa, amazing line!' : passed ? 'Nice line!' : 'Good try!';
+      const head = guides ? (passed ? 'Great tracing!' : 'Good try!') : pct >= 90 ? 'Whoa, amazing line!' : passed ? 'Nice line!' : 'Good try!';
       const tipText = top ? TIPS[top][0] : '';
       bubble(`${pct}%! ${head} ${tipText}`.trim(), `${pct}%! ${head}`, `${pct} percent! ${head} ${passed ? '' : tipText}`);
       if (me.level === 'read') say(speech);
@@ -567,11 +627,13 @@
         <p class="sub textonly">${good} of ${results.length} letters look great.${top ? ' ' + esc(TIPS[top][0]) : ''}</p>
         <div class="row">
           <button class="sk ${passed ? '' : 'primary'}" data-a="again">${ICON.undo}<span class="textonly">Another line</span></button>
-          ${passed ? (next ? `<button class="sk2 primary" data-a="next">Next: ${next}</button>` : `<button class="sk2 primary" data-a="island">${i.name}</button>`) : `<button class="sk2" data-a="island">${i.name}</button>`}
+          ${guides && passed ? `<button class="sk2 primary" data-a="noguides"><span class="textonly">Try it with </span>guides off</button>` :
+            passed ? (next ? `<button class="sk2 primary" data-a="next">Next: ${next}</button>` : `<button class="sk2 primary" data-a="island">${i.name}</button>`) : `<button class="sk2" data-a="island">${i.name}</button>`}
         </div>`,
         (el, close) => el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
           close();
           if (b.dataset.a === 'again') { pad.locked = false; setStage(3); }
+          else if (b.dataset.a === 'noguides') { guides = false; pad.locked = false; setStage(3); }
           else if (b.dataset.a === 'next') practice(camp, id, next);
           else island(camp, id);
         })), 1800);
@@ -583,8 +645,14 @@
       pad.playModel(); say(model.steps.join(' '));
     };
     $('#hear').onclick = () => say(speech, $('#say'));
-    $('#undo').onclick = () => { clearTimeout(timer); pad.undo(); };
-    $('#clear').onclick = () => { clearTimeout(timer); pad.clear(); };
+    $('#undo').onclick = () => { clearTimeout(timer); if (pad.locked) return; pad.undo(); updateCount(); };
+    $('#clear').onclick = () => { clearTimeout(timer); if (pad.locked) return; pad.clear(); updateCount(); };
+    $('#guides').onclick = () => {
+      if (pad.locked) return;
+      guides = !guides; applyGuides();
+      lineHow(false);
+      if (me.level === 'read') say(guides ? 'Trace guides on!' : 'Trace guides off. You got this!');
+    };
     $('#done').onclick = () => STAGES[stage].ghost === 'line' ? checkLine(true) : checkBig();
     setStage(0);
   }

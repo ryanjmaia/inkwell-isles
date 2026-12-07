@@ -132,8 +132,18 @@
     }
     _ghost() {
       if (!this.model) return;
+      // ghostRepeat: {count, step} draws the guide in every slot along the line.
+      const rep = this.ghostRepeat || { count: 1, step: 0 };
+      const base = this.ghostDx || 0;
+      for (let k = 0; k < rep.count; k++) {
+        this.ghostDx = base + k * rep.step;
+        this._ghostOne(k === 0 ? 1 : 0.75);
+      }
+      this.ghostDx = base;
+    }
+    _ghostOne(alpha) {
       const g = this.ctx, U = this.U;
-      g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+      g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.globalAlpha = alpha;
       if (this.ghost === 'trace') {
         g.strokeStyle = '#D2D2CC'; g.lineWidth = U * 0.16;
         this._modelPath(this.model.strokes); g.stroke();

@@ -100,6 +100,12 @@ button:disabled { opacity: .45; }
 .paperwrap { display: flex; flex-direction: column; gap: 14px; }
 .pad { position: relative; height: clamp(280px, 46dvh, 470px); background: #fff; }
 .linemode .pad { height: 210px; }
+.linebar { display: none; align-items: center; gap: 12px; }
+.linemode .linebar { display: flex; }
+.count { background: #fff; padding: 4px 16px; font-size: 22px; }
+.count b { font-size: 28px; }
+.count.full { background: var(--mint); }
+#guides { font-size: 20px; }
 .pad.now { background: #FFFBE6; box-shadow: 5px 5px 0 var(--yellow); }
 .pad canvas { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); touch-action: none; }
 .stagebar { display: flex; gap: 12px; font-size: 18px; }

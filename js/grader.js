@@ -122,25 +122,39 @@
       detail: { startD, endD, fwd, rev, shapeD, topD, botD } };
   }
 
-  // Split a line of writing into letters: strokes that overlap sideways belong
-  // to the same letter (so an i's dot or a t's cross stays with its letter).
-  function splitLetters(strokes, gap) {
-    gap = gap == null ? 0.08 : gap;
-    const items = strokes.map((s, i) => {
-      const xs = s.map((p) => p[0]);
-      return { i, s, x0: Math.min(...xs), x1: Math.max(...xs) };
-    }).sort((a, b) => a.x0 - b.x0);
+  // Split a line of writing into letters. Kids write left to right, so strokes
+  // are taken in the order they were drawn: each long stroke starts a new letter
+  // unless it mostly overlaps the letter before (a pen lift inside an "a").
+  // Short marks (an i's dot, a t's cross) join whichever letter they sit over,
+  // even when they're added at the end. Touching letters still split apart.
+  function splitLetters(strokes) {
     const groups = [];
-    for (const it of items) {
-      const g = groups[groups.length - 1];
-      // A short mark (dot, cross) mostly inside the previous letter joins it.
-      const w = it.x1 - it.x0;
-      const inside = g && (Math.min(it.x1, g.x1) - Math.max(it.x0, g.x0)) > Math.min(w, g.x1 - g.x0) * 0.4;
-      if (g && (it.x0 <= g.x1 + gap || inside)) { g.items.push(it); g.x1 = Math.max(g.x1, it.x1); }
-      else groups.push({ x0: it.x0, x1: it.x1, items: [it] });
-    }
-    // Keep each letter's strokes in the order they were drawn.
-    return groups.map((g) => ({ x0: g.x0, x1: g.x1, strokes: g.items.sort((a, b) => a.i - b.i).map((it) => it.s) }));
+    strokes.forEach((s, i) => {
+      const xs = s.map((p) => p[0]);
+      const it = { i, s, x0: Math.min(...xs), x1: Math.max(...xs), len: pathLen(s) };
+      const cx = (it.x0 + it.x1) / 2;
+      if (it.len < 0.8) {
+        // Dot or cross: attach to the letter it sits over, nearest first.
+        let best = null, bestD = Infinity;
+        groups.forEach((g) => {
+          const d = cx < g.x0 ? g.x0 - cx : cx > g.x1 ? cx - g.x1 : 0;
+          if (d < bestD) { bestD = d; best = g; }
+        });
+        if (best && bestD < 0.25) { best.items.push(it); best.x0 = Math.min(best.x0, it.x0); best.x1 = Math.max(best.x1, it.x1); return; }
+      } else {
+        const last = groups[groups.length - 1];
+        if (last) {
+          // Stays within the letter before (pen lift mid-letter) -> same letter.
+          // Reaches well past it (the next letter, even touching) -> new letter.
+          if (it.x0 < last.x1 + 0.1 && it.x1 < last.x1 + 0.25 && it.x0 > last.x0 - 0.25) {
+            last.items.push(it); last.x0 = Math.min(last.x0, it.x0); last.x1 = Math.max(last.x1, it.x1); return;
+          }
+        }
+      }
+      groups.push({ x0: it.x0, x1: it.x1, items: [it] });
+    });
+    return groups.sort((a, b) => a.x0 - b.x0)
+      .map((g) => ({ x0: g.x0, x1: g.x1, strokes: g.items.sort((a, b) => a.i - b.i).map((it) => it.s) }));
   }
 
   window.GRADER = { grade, splitLetters, resample };
