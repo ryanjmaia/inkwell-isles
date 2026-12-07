@@ -49,75 +49,99 @@
     return pts.map(([x, y]) => [(x - cx) / s, (y - cy) / s]);
   }
 
-  // How forgiving each practice stage is (Ghost Fade stage 0..3, and boss).
-  const TOL = [
-    { start: 0.42, shape: 0.11, line: 0.36 },   // trace
-    { start: 0.38, shape: 0.10, line: 0.32 },   // dots
-    { start: 0.34, shape: 0.095, line: 0.30 },  // start dot
-    { start: 0.32, shape: 0.09, line: 0.28 },   // on my own / boss
-  ];
+  // Each check is scored 0..1 between a "great" distance and a "miss" distance
+  // (in line units, where 1 unit = the height of a small letter).
+  // 'easy' is for tracing with a guide; 'strict' is for writing on your own.
+  const LEVELS = {
+    easy:   { start: [0.16, 0.50], shape: [0.045, 0.13], end: [0.18, 0.55], line: [0.10, 0.42] },
+    strict: { start: [0.09, 0.36], shape: [0.032, 0.095], end: [0.11, 0.40], line: [0.06, 0.28] },
+  };
+  const WEIGHTS = { start: 0.2, direction: 0.25, shape: 0.3, line: 0.25 };
+  const ramp = (d, [good, bad]) => Math.max(0, Math.min(1, 1 - (d - good) / (bad - good)));
 
-  function grade(kidStrokes, model, stage) {
-    const tol = TOL[Math.min(stage == null ? 3 : stage, 3)];
+  // Returns a 0..100 score plus which parts need work.
+  function grade(kidStrokes, model, level) {
+    const L = LEVELS[level === 'easy' ? 'easy' : 'strict'];
     const strokes = kidStrokes.filter((s) => s.length > 0);
-    const kBox = LETTERS.bbox(strokes);
-    const mBox = model.box;
     const inkLen = strokes.reduce((s, st) => s + pathLen(st), 0);
     const modelLen = model.strokes.reduce((s, st) => s + pathLen(st), 0);
-    if (!strokes.length || inkLen < modelLen * 0.25) {
-      return { ok: false, tooSmall: true, stars: 0, checks: [], tips: ['tooSmall'] };
+    if (!strokes.length || inkLen < modelLen * 0.3) {
+      return { ok: false, score: 0, stars: 0, checks: [], tips: ['tooSmall'] };
     }
+    const kBox = LETTERS.bbox(strokes), mBox = model.box;
     const dx = mBox.cx - kBox.cx;
     const shifted = strokes.map((s) => s.map(([x, y]) => [x + dx, y]));
 
     // 1. Start spot
     const s0 = shifted[0][0], m0 = model.strokes[0][0];
     const startD = Math.hypot(s0[0] - m0[0], s0[1] - m0[1]);
-    const startOk = startD <= tol.start;
+    const startS = ramp(startD, L.start);
 
-    // 2. Direction / stroke order
+    // 2. Direction and stroke order
     const K = resample(shifted, N), M = resample(model.strokes, N);
-    const fwd = seqDist(K, M);
-    const rev = seqDist(K.slice().reverse(), M);
-    const dirOk = fwd < 0.22 || fwd <= rev * 0.8;
+    const fwd = seqDist(K, M), rev = seqDist(K.slice().reverse(), M);
+    const dirS = (fwd < 0.18 || fwd <= rev * 0.75) ? 1 : fwd <= rev ? 0.4 : 0;
 
-    // 3. Shape (size-free, order-free)
+    // 3. Shape: outline match (size-free) plus where the letter ends
     const shapeD = chamfer(normalize(K), normalize(M));
-    // Where the letter finishes (tells g from q, u from w, t from l).
     const lastK = shifted[shifted.length - 1], lastM = model.strokes[model.strokes.length - 1];
     const e0 = lastK[lastK.length - 1], e1 = lastM[lastM.length - 1];
     const endD = Math.hypot(e0[0] - e1[0], e0[1] - e1[1]);
-    const shapeOk = shapeD <= tol.shape && endD <= tol.start * 1.15;
-    // Stroke count: an extra stroke (like a missing dot) is a shape issue too.
-    const strokeCountOk = strokes.length === model.strokes.length ||
-      (model.strokes.length === 1 && strokes.length <= 2 && shapeOk);
+    let shapeS = Math.min(ramp(shapeD, L.shape), ramp(endD, L.end));
+    const missing = strokes.length < model.strokes.length;
+    if (missing) shapeS *= 0.5;
+    else if (strokes.length > model.strokes.length + 1) shapeS *= 0.7;
 
-    // 4. Sits on the lines (top and bottom in the right place)
-    const topD = kBox.y0 - mBox.y0;    // + means too low / too short
-    const botD = kBox.y1 - mBox.y1;    // + means hangs below
-    const lineOk = Math.abs(topD) <= tol.line && Math.abs(botD) <= tol.line * 0.85;
+    // 4. Size and position on the lines
+    const topD = kBox.y0 - mBox.y0, botD = kBox.y1 - mBox.y1;
+    const lineS = ramp(Math.max(Math.abs(topD), Math.abs(botD) * 1.15), L.line);
 
-    const checks = [
-      { key: 'start', ok: startOk },
-      { key: 'direction', ok: dirOk },
-      { key: 'shape', ok: shapeOk && strokeCountOk },
-      { key: 'line', ok: lineOk },
-    ];
-    const passed = checks.filter((c) => c.ok).length;
-    const stars = passed === 4 ? 3 : passed === 3 ? 2 : passed === 2 ? 1 : 0;
+    const parts = { start: startS, direction: dirS, shape: shapeS, line: lineS };
+    let score = Math.round(100 * Object.keys(WEIGHTS).reduce((t, k) => t + WEIGHTS[k] * parts[k], 0));
+    if (shapeS < 0.3) score = Math.min(score, 60);   // looks like a different letter
+    const checks = Object.keys(WEIGHTS).map((k) => ({ key: k, ok: parts[k] >= 0.65, value: parts[k] }));
+    const stars = score >= 90 ? 3 : score >= 80 ? 2 : score >= 65 ? 1 : 0;
 
+    // Tips, worst problem first
     const tips = [];
-    if (!startOk) tips.push('start');
-    if (!dirOk) tips.push('direction');
-    if (!(shapeOk && strokeCountOk)) tips.push(strokes.length < model.strokes.length ? 'missingStroke' : 'shape');
-    if (!lineOk) {
-      if (botD < -tol.line * 0.85) tips.push('lineTouchBase');
-      else if (botD > tol.line * 0.85) tips.push('lineTooLow');
-      else if (topD < -tol.line) tips.push('lineTooTall');
-      else tips.push('lineTooShort');
+    const order = Object.keys(parts).sort((a, b) => parts[a] - parts[b]);
+    for (const k of order) {
+      if (parts[k] >= 0.65) continue;
+      if (k === 'start') tips.push('start');
+      if (k === 'direction') tips.push('direction');
+      if (k === 'shape') tips.push(missing ? 'missingStroke' : 'shape');
+      if (k === 'line') {
+        if (botD < -0.15) tips.push('lineTouchBase');
+        else if (botD > 0.15) tips.push('lineTooLow');
+        else if (topD < -0.15) tips.push('lineTooTall');
+        else tips.push('lineTooShort');
+      }
     }
-    return { ok: stars >= 2 && checks[2].ok, stars, checks, tips, detail: { startD, endD, fwd, rev, shapeD, topD, botD } };
+    const pass = (level === 'easy' ? 70 : 78) + (window.GRADER_PASS_SHIFT || 0);
+    return { ok: score >= pass, score, stars, checks, tips,
+      detail: { startD, endD, fwd, rev, shapeD, topD, botD } };
   }
 
-  window.GRADER = { grade, resample };
+  // Split a line of writing into letters: strokes that overlap sideways belong
+  // to the same letter (so an i's dot or a t's cross stays with its letter).
+  function splitLetters(strokes, gap) {
+    gap = gap == null ? 0.08 : gap;
+    const items = strokes.map((s, i) => {
+      const xs = s.map((p) => p[0]);
+      return { i, s, x0: Math.min(...xs), x1: Math.max(...xs) };
+    }).sort((a, b) => a.x0 - b.x0);
+    const groups = [];
+    for (const it of items) {
+      const g = groups[groups.length - 1];
+      // A short mark (dot, cross) mostly inside the previous letter joins it.
+      const w = it.x1 - it.x0;
+      const inside = g && (Math.min(it.x1, g.x1) - Math.max(it.x0, g.x0)) > Math.min(w, g.x1 - g.x0) * 0.4;
+      if (g && (it.x0 <= g.x1 + gap || inside)) { g.items.push(it); g.x1 = Math.max(g.x1, it.x1); }
+      else groups.push({ x0: it.x0, x1: it.x1, items: [it] });
+    }
+    // Keep each letter's strokes in the order they were drawn.
+    return groups.map((g) => ({ x0: g.x0, x1: g.x1, strokes: g.items.sort((a, b) => a.i - b.i).map((it) => it.s) }));
+  }
+
+  window.GRADER = { grade, splitLetters, resample };
 })();

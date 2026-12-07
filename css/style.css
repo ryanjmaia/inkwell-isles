@@ -90,12 +90,16 @@ button:disabled { opacity: .45; }
 .stars { display: flex; gap: 3px; }
 
 /* Practice */
-.practice { flex: 1; display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; min-height: 0; }
+.practice { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 18px; align-items: start; }
+.practice.linemode { grid-template-columns: 1fr; }
+.practice.linemode .model { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.practice.linemode .model canvas { width: 150px; flex: none; }
 .model { display: flex; flex-direction: column; gap: 10px; align-self: start; }
 .model canvas { width: 100%; aspect-ratio: 4 / 3; display: block; }
 .model ol { margin: 0; padding-left: 22px; font-size: 20px; line-height: 1.25; }
-.paperwrap { position: relative; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-.pad { position: relative; flex: 1; min-height: 300px; background: #fff; }
+.paperwrap { display: flex; flex-direction: column; gap: 14px; }
+.pad { position: relative; height: clamp(280px, 46dvh, 470px); background: #fff; }
+.linemode .pad { height: 210px; }
 .pad.now { background: #FFFBE6; box-shadow: 5px 5px 0 var(--yellow); }
 .pad canvas { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); touch-action: none; }
 .stagebar { display: flex; gap: 12px; font-size: 18px; }
@@ -103,7 +107,11 @@ button:disabled { opacity: .45; }
 .stagebar b { width: 28px; height: 28px; display: block; background: #fff; }
 .stagebar .done b { background: var(--mint); }
 .stagebar .now b { background: var(--yellow); }
-.feedback { min-height: 64px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.feedback { min-height: 56px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; position: relative; z-index: 1; }
+.score { font-family: 'Gochi Hand', cursive; font-size: 30px; margin-left: auto; }
+.score.big { font-size: 52px; line-height: 1; margin: 0; }
+.feedback .score.big { margin-right: 6px; }
+.lettercard small { font-size: 17px; color: var(--muted); }
 .bottom { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .bubble { background: #fff; padding: 10px 18px; font-size: 23px; line-height: 1.2; max-width: 460px; }
 .blot { flex: none; }
@@ -141,7 +149,7 @@ table.roster td, table.roster th { padding: 8px 6px; border-bottom: 2px dashed #
 input[type=text] { font-family: inherit; font-size: 22px; padding: 8px 12px; border: 2.5px solid var(--ink); border-radius: 8px; background: #fff; -webkit-user-select: text; user-select: text; }
 
 @media (orientation: portrait), (max-width: 900px) {
-  .practice { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .practice { grid-template-columns: 1fr; }
   .model { flex-direction: row; align-items: center; }
   .model canvas { width: 180px; flex: none; }
   .arena { grid-template-columns: 1fr; }

@@ -33,19 +33,25 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // Lines: y=0 top, 1 mid, 2 base, room to 3 for descenders.
       this.U = Math.min(this.H / 3.45, this.W / 2.2);
+      if (this.opts.unit) this.U = Math.min(this.opts.unit, this.H / 3.3);
       this.oy = (this.H - 3.0 * this.U) / 2 - 0.05 * this.U;
       this._layoutX();
       this.render();
     }
     _layoutX() {
+      if (this.opts.align === 'left') { this.ox = 18 + 0.2 * this.U; return; }
       const cx = this.model ? this.model.box.cx : 0.65;
       this.ox = this.W / 2 - cx * this.U;
     }
+    // How many letters fit on the line (line mode).
+    slots(letterW, gapU) { return Math.max(3, Math.floor((this.W - this.ox - 10) / ((letterW + gapU) * this.U))); }
+    // Colored boxes behind graded letters: [{x0, x1, good}] in units.
+    setMarks(marks) { this.marks = marks || []; this.render(); }
     setModel(model, ghost) {
       this.model = model; this.ghost = ghost || 'none';
       this._layoutX(); this.render();
     }
-    clear() { this.strokes = []; this.current = null; this.render(); }
+    clear() { this.strokes = []; this.current = null; this.marks = []; this.render(); }
     undo() { this.strokes.pop(); this.render(); }
     hasInk() { return this.strokes.length > 0; }
     toUnits(p) { return [(p.x - this.ox) / this.U, (p.y - this.oy) / this.U]; }
@@ -118,7 +124,7 @@
         if (left <= 0) break;
         s.forEach((p, i) => {
           if (left <= 0) return;
-          const [x, y] = this.toPx(p);
+          const [x, y] = this.toPx([p[0] + (this.ghostDx || 0), p[1]]);
           i ? g.lineTo(x, y) : g.moveTo(x, y);
           left--;
         });
@@ -137,7 +143,7 @@
       }
       if (this.ghost !== 'none') {
         this.model.strokes.forEach((s, i) => {
-          const [x, y] = this.toPx(s[0]);
+          const [x, y] = this.toPx([s[0][0] + (this.ghostDx || 0), s[0][1]]);
           g.setLineDash([]);
           g.fillStyle = i === 0 ? '#3DBE7A' : '#FFD84D';
           g.strokeStyle = INK; g.lineWidth = 2;
@@ -163,6 +169,15 @@
     render() {
       if (!this.W) return;
       this.ctx.clearRect(0, 0, this.W, this.H);
+      (this.marks || []).forEach((m) => {
+        const g = this.ctx, [x0] = this.toPx([m.x0 - 0.12, 0]), [x1] = this.toPx([m.x1 + 0.12, 0]);
+        g.fillStyle = m.good ? 'rgba(61,190,122,.22)' : 'rgba(255,159,67,.32)';
+        g.beginPath(); g.roundRect ? g.roundRect(x0, this.oy - 0.25 * this.U, x1 - x0, 3.3 * this.U, 10) : g.rect(x0, this.oy - 0.25 * this.U, x1 - x0, 3.3 * this.U); g.fill();
+        if (m.label) {
+          g.fillStyle = '#1a1a1a'; g.font = `${Math.round(Math.max(15, this.U * 0.3))}px Patrick Hand, sans-serif`; g.textAlign = 'center';
+          g.fillText(m.label, (x0 + x1) / 2, this.oy - 0.32 * this.U);
+        }
+      });
       if (this.opts.lines) this._guides();
       this._ghost();
       if (this.anim) {
@@ -171,7 +186,7 @@
         g.strokeStyle = '#3B7DD8'; g.lineWidth = this.U * 0.085;
         this._modelPath(this.model.strokes, this.anim.n); g.stroke();
         if (this.anim.tip) {
-          const [x, y] = this.toPx(this.anim.tip);
+          const [x, y] = this.toPx([this.anim.tip[0] + (this.ghostDx || 0), this.anim.tip[1]]);
           g.fillStyle = '#1a1a1a'; g.beginPath(); g.arc(x, y, this.U * 0.09, 0, Math.PI * 2); g.fill();
           g.fillStyle = '#fff';
           g.beginPath(); g.arc(x - this.U * 0.03, y - this.U * 0.01, this.U * 0.022, 0, Math.PI * 2); g.fill();

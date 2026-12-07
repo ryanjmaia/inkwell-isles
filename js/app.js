@@ -11,6 +11,8 @@
     return { pin: '1234', students: [] };
   }
   let data = load();
+  function applyGrading() { window.GRADER_PASS_SHIFT = { gentle: -8, standard: 0, strict: 6 }[data.grading || 'standard']; }
+  applyGrading();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} };
   let me = null;   // current student
 
@@ -37,18 +39,32 @@
   const findIsland = (camp, id) => ISLANDS[camp].find((i) => i.id === id);
 
   // ---------- Audio ----------
-  let voice = null;
-  function pickVoice() {
-    const vs = speechSynthesis.getVoices().filter((v) => /^en(-|_)US/i.test(v.lang));
-    voice = vs.find((v) => /Samantha|Ava|Allison|Nicky/.test(v.name)) || vs[0] || null;
+  // iPads ship basic voices; the "Premium" and "Enhanced" ones sound far more
+  // natural. We pick the best one installed unless the teacher chose one.
+  const VOICE_RANK = [/Ava.*Premium/i, /Zoe.*Premium/i, /Evan.*Premium/i, /Premium/i,
+    /Ava.*Enhanced/i, /Zoe.*Enhanced/i, /Samantha.*Enhanced/i, /Nicky.*Enhanced/i, /Enhanced/i,
+    /Google US English/i, /Samantha/i, /Nicky/i, /Allison/i, /Ava/i];
+  let voices = [];
+  function loadVoices() {
+    voices = speechSynthesis.getVoices().filter((v) => /^en(-|_)(US|GB|AU|CA)/i.test(v.lang) && !/Novelty|Bells|Bad News|Boing|Bubbles|Cellos|Jester|Organ|Whisper|Zarvox|Trinoids|Wobble|Superstar|Albert|Fred|Junior|Ralph|Kathy|Bahh/i.test(v.name));
   }
-  if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  function bestVoice() {
+    if (data.voice) { const v = voices.find((x) => x.name === data.voice); if (v) return v; }
+    const us = voices.filter((v) => /US/i.test(v.lang));
+    for (const re of VOICE_RANK) { const v = us.find((x) => re.test(x.name)) || voices.find((x) => re.test(x.name)); if (v) return v; }
+    return us[0] || voices[0] || null;
+  }
+  if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
   function say(text, el) {
     if (!('speechSynthesis' in window) || !text) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    if (voice) u.voice = voice;
-    u.rate = 0.88; u.pitch = 1.1;
+    const v = bestVoice();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    // A lighter, quicker voice sounds younger; "kid" pitch is on by default.
+    const kid = data.kidVoice !== false;
+    u.pitch = kid ? 1.35 : 1.05;
+    u.rate = kid ? 1.02 : 0.95;
     // Read-along: light up words as they are spoken (where the browser supports it).
     if (el && me && me.level === 'along') {
       const words = el.querySelectorAll('[data-w]');
@@ -229,12 +245,30 @@
         <span class="spacer"></span>
         <button class="sk2" id="pin">Change teacher code</button>
       </div>
+      <div class="card sk2 row" style="gap:18px">
+        <label class="row" style="font-size:21px">Voice
+          <select id="voice" style="font-family:inherit;font-size:19px;padding:6px;border:2px solid #1a1a1a;border-radius:8px;max-width:260px">
+            <option value="">Best one on this iPad</option>
+            ${voices.map((v) => `<option ${data.voice === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
+          </select></label>
+        <span class="seg"><button class="${data.kidVoice !== false ? 'on' : ''}" data-kid="1">Kid voice</button><button class="${data.kidVoice === false ? 'on' : ''}" data-kid="0">Grown-up</button></span>
+        <button class="sk go" id="testvoice">${ICON.speaker} Test</button>
+        <span class="spacer"></span>
+        <span class="row" style="font-size:21px">Grading
+          <span class="seg">${[['gentle', 'Gentle'], ['standard', 'Standard'], ['strict', 'Strict']].map(([v, l]) => `<button class="${(data.grading || 'standard') === v ? 'on' : ''}" data-grade="${v}">${l}</button>`).join('')}</span></span>
+      </div>
       <div class="card sk" style="font-size:19px;line-height:1.35">
+        <b>Voices.</b> For the most natural voice, download one on each iPad: Settings › Accessibility › Spoken Content › Voices › English, then pick a voice marked Premium or Enhanced (Ava and Zoe sound great). It will show up here.<br>
+        <b>Grading.</b> Standard asks for 78% to pass a step or a line. Gentle asks for 70%, Strict for 84%.<br>
         <b>Reading levels.</b> Listen: no text, everything is read aloud and buttons are pictures. Read along: short text that lights up as it's read. Read: full text, speaker button for help.<br>
         <b>Starts in.</b> Kids already writing cursive can start on the Looping Coast. Picking Cursive opens that map.
       </div>`);
     $('#back').onclick = profiles;
-    app.querySelectorAll('.seg button').forEach((b) => b.onclick = () => {
+    $('#voice').onchange = (e) => { data.voice = e.target.value; save(); };
+    app.querySelectorAll('[data-kid]').forEach((b) => b.onclick = () => { data.kidVoice = b.dataset.kid === '1'; save(); teacher(); });
+    app.querySelectorAll('[data-grade]').forEach((b) => b.onclick = () => { data.grading = b.dataset.grade; applyGrading(); save(); teacher(); });
+    $('#testvoice').onclick = () => say("Hi! I'm Blot. Let's write some letters together!");
+    app.querySelectorAll('.seg button[data-f]').forEach((b) => b.onclick = () => {
       const s = data.students[+b.dataset.i];
       let v = b.dataset.v; if (v === 'true') v = true; if (v === 'false') v = false;
       s[b.dataset.f] = v;
@@ -332,6 +366,7 @@
         ${i.letters.map((l, n) => `<button class="lettercard ${n % 2 ? 'sk2' : 'sk'}" data-l="${l}" aria-label="${letterName(l)}">
           <canvas data-draw="${l}" style="width:110px;height:110px"></canvas>
           ${starsHTML(prog[l] || 0)}
+          ${me.best && me.best[camp + ':' + l] ? `<small class="textonly">best line ${me.best[camp + ':' + l]}%</small>` : ''}
         </button>`).join('')}
         <button class="lettercard boss ${bossOpen ? 'sk' : 'sk2'}" id="boss" ${bossOpen ? '' : 'aria-disabled="true"'} aria-label="Boss: The Smudge">
           <div style="width:110px">${ICON.smudge}</div>
@@ -348,30 +383,36 @@
     if (me.level === 'listen') setTimeout(() => say(spoken), 300);
   }
 
-  // ---------- 5. Ghost Fade practice ----------
+  // ---------- 5. Practice: big guided reps, then a full line ----------
   const STAGES = [
-    { ghost: 'trace', name: 'Trace' },
-    { ghost: 'dots', name: 'Dots' },
-    { ghost: 'start', name: 'Start dot' },
-    { ghost: 'none', name: 'On my own' },
+    { ghost: 'trace', name: 'Trace', level: 'easy' },
+    { ghost: 'dots', name: 'Dots', level: 'easy' },
+    { ghost: 'start', name: 'Start dot', level: 'strict' },
+    { ghost: 'line', name: 'Full line', level: 'strict' },
   ];
+  // Blot talks like a kid: short, warm, specific.
   const TIPS = {
-    tooSmall: ['Make it bigger! Use the lines.', 'Bigger!'],
-    start: ['Start at the green dot.', 'Green dot first!'],
-    direction: ['Go the other way. Watch Blot do it first.', 'Other way!'],
-    shape: ['Close! Look at the shape again and try once more.', 'Check the shape.'],
-    missingStroke: ["Something's missing. Count the parts.", 'Missing a part!'],
-    lineTouchBase: ['Come all the way down to the bottom line.', 'Touch the line!'],
-    lineTooLow: ['Stop at the bottom line.', 'Stop at the line!'],
-    lineTooTall: ['Too tall! Stay inside the lines.', 'Too tall!'],
-    lineTooShort: ['Reach up a little higher.', 'Go higher!'],
+    tooSmall: ['Hmm, that one\'s tiny! Make it fill the lines.', 'Bigger!'],
+    start: ['Ooh, try starting right on the green dot.', 'Green dot first!'],
+    direction: ['Wait, other way around! Want to watch me do it?', 'Other way!'],
+    shape: ['So close! Peek at the shape and try again.', 'Check the shape!'],
+    missingStroke: ['Hey, you\'re missing a part! Count them.', 'Missing a part!'],
+    lineTouchBase: ['Bring it all the way down to the bottom line!', 'Touch the line!'],
+    lineTooLow: ['Oops, stop right on the bottom line.', 'Stop at the line!'],
+    lineTooTall: ['Whoa, too tall! Stay between the lines.', 'Too tall!'],
+    lineTooShort: ['Stretch up a little higher!', 'Go higher!'],
+    spacing: ['Give your letters a little space, like they need room to breathe.', 'Space them out!'],
+    fillLine: ['Keep going! Fill the whole line.', 'Keep going!'],
   };
   const CHECKNAME = { start: 'Start spot', direction: 'Right way', shape: 'Shape', line: 'On the line' };
-  const PRAISE = ['Beautiful!', 'Nailed it!', 'Super neat!', 'Wow, look at that!', 'Perfect loop!'];
+  const PRAISE = ['Whoa, nice!', 'Yesss, nailed it!', 'Ooh, super neat!', 'Look at that!', 'That\'s a good one!'];
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const LINE_UNIT = 46;          // px per line unit on the full line: about real paper size
+  const LETTER_GAP = 0.55;       // space between letters, in units
 
   function practice(camp, id, letter) {
     const set = LETTERS[camp], model = set[letter], i = findIsland(camp, id);
-    let stage = 0, fails = 0, best = 0, timer = null;
+    let stage = 0, fails = 0, timer = null, pad = null, lineNo = 0;
     const cursive = camp === 'cursive';
     show(`
       <div class="topbar">
@@ -379,7 +420,7 @@
         <div class="grow"><h1><span class="hl">${cursive ? 'Cursive' : 'Letter'} ${letter}</span></h1><p class="sub textonly">${letterName(letter)}, like ${model.word}</p></div>
         <div class="stagebar" id="stages"></div>
       </div>
-      <div class="practice">
+      <div class="practice" id="practice">
         <div class="model card sk2">
           <canvas id="modelc"></canvas>
           <ol class="textonly">${model.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
@@ -397,17 +438,9 @@
         <span class="spacer"></span>
         <button class="sk2 icon-btn" id="undo" aria-label="Undo">${ICON.undo}</button>
         <button class="sk icon-btn" id="clear" aria-label="Erase all">${ICON.eraser}</button>
-        <button class="sk2 primary" id="done" aria-label="Check my letter" style="height:64px">${ICON.check}<span class="textonly">Done</span></button>
+        <button class="sk2 primary" id="done" aria-label="Check my writing" style="height:64px">${ICON.check}<span class="textonly">Done</span></button>
       </div>`);
-
-    const pad = new WritingPad($('#padc'), {
-      onStrokeStart: () => clearTimeout(timer),
-      onStrokeEnd: () => {
-        clearTimeout(timer);
-        if (pad.strokes.length >= model.strokes.length) timer = setTimeout(check, 900);
-      },
-    });
-    cleanup.push(() => { clearTimeout(timer); pad.destroy(); });
+    cleanup.push(() => { clearTimeout(timer); pad && pad.destroy(); });
     requestAnimationFrame(() => drawLetter($('#modelc'), model, { lines: true, start: true }));
 
     let speech = '';
@@ -419,42 +452,62 @@
       el.style.display = t ? '' : 'none';
       if (me.level !== 'read') say(speech, el);
     }
+    function makePad(lineMode) {
+      const seen = pad && pad.penSeen;   // keep palm rejection on between steps
+      if (pad) pad.destroy();
+      const old = $('#padc'), c = old.cloneNode(false);
+      old.replaceWith(c);
+      pad = new WritingPad(c, lineMode ? {
+        unit: LINE_UNIT, align: 'left',
+        onStrokeStart: () => clearTimeout(timer),
+        onStrokeEnd: () => {
+          clearTimeout(timer);
+          // Auto-check once the line is filled to the right edge.
+          const last = pad.unitStrokes().pop() || [];
+          const right = Math.max(...last.map((p) => p[0]));
+          if (right > (pad.W - pad.ox) / pad.U - (model.box.w + LETTER_GAP) * 2.2) timer = setTimeout(checkLine, 1600);
+        },
+      } : {
+        onStrokeStart: () => clearTimeout(timer),
+        onStrokeEnd: () => { clearTimeout(timer); if (pad.strokes.length >= model.strokes.length) timer = setTimeout(checkBig, 900); },
+      });
+      pad.penSeen = !!seen;
+      pad.ghostDx = lineMode ? 0.15 - model.box.x0 : 0;
+    }
     function setStage(n) {
       stage = n; fails = 0;
-      pad.clear();
-      pad.setModel(model, STAGES[n].ghost);
-      $('#padbox').classList.toggle('now', n === 3);
+      const lineMode = STAGES[n].ghost === 'line';
+      $('#practice').classList.toggle('linemode', lineMode);
+      $('#padbox').classList.toggle('now', n === 2 || lineMode);
       $('#stages').innerHTML = STAGES.map((s, k) => `<div class="${k < n ? 'done' : k === n ? 'now' : ''}"><b class="${k % 2 ? 'sk2' : 'sk'}"></b><span class="textonly">${s.name}</span></div>`).join('');
       $('#fb').innerHTML = '';
+      requestAnimationFrame(() => {
+        makePad(lineMode);
+        pad.setModel(model, lineMode ? 'trace' : STAGES[n].ghost);
+        drawLetter($('#modelc'), model, { lines: true, start: true });
+      });
       const lines = [
-        [`Trace ${letterName(letter)}. Start at the green dot.`, 'Trace it!'],
+        [`Let's trace ${letterName(letter)}! Start on the green dot.`, 'Trace it!'],
         ['Now follow the dots.', 'Follow the dots!'],
-        ['Just the green dot now. You can do it!', 'Start at the dot!'],
-        [`Now write ${letterName(letter)} all by yourself.`, 'All by yourself!'],
+        ['Just the green dot this time. You got this!', 'Start at the dot!'],
+        [`Now a whole line, small like on real paper. Trace the first one, then write ${letterName(letter)} all the way across.`, 'Trace one, then fill the line!'],
       ][n];
-      bubble(lines[0], lines[1], n === 0 ? `Let's write ${letterName(letter)}, like ${model.word}. ${lines[0]}` : lines[0]);
+      bubble(lines[0], lines[1], n === 0 ? `Let's write ${letterName(letter)}, like ${model.word}! ${lines[0]}` : lines[0]);
     }
-    function check() {
+    const chipsHTML = (checks) => checks.map((c, k) =>
+      `<div class="chip ${k % 2 ? 'sk2' : 'sk'} ${c.ok ? 'good' : 'fix'}">${c.ok ? '✓ ' : ''}<span class="textonly">${CHECKNAME[c.key]}</span>${me.level === 'listen' && !c.ok ? '•' : ''}</div>`).join('');
+
+    // Big letter: pass to move on to the next step.
+    function checkBig() {
       clearTimeout(timer);
       if (!pad.hasInk()) return;
-      const r = GRADER.grade(pad.unitStrokes(), model, stage);
+      const r = GRADER.grade(pad.unitStrokes(), model, STAGES[stage].level);
       logAttempt(camp, letter, 'practice', stage, r);
-      $('#fb').innerHTML = (r.checks.length ? r.checks : []).map((c, k) =>
-        `<div class="chip ${k % 2 ? 'sk2' : 'sk'} ${c.ok ? 'good' : 'fix'}">${c.ok ? '✓ ' : ''}<span class="textonly">${CHECKNAME[c.key]}</span>${me.level === 'listen' ? (c.ok ? '' : '•') : ''}</div>`).join('') +
-        `<div style="margin-left:auto">${starsHTML(r.stars)}</div>`;
+      $('#fb').innerHTML = chipsHTML(r.checks) + `<div class="score">${r.score}%</div>`;
       if (r.ok) {
-        best = stage === 3 ? Math.max(best, r.stars) : best;
-        const p = PRAISE[Math.floor(Math.random() * PRAISE.length)];
-        if (stage < 3) {
-          bubble(p, p);
-          pad.locked = true;
-          setTimeout(() => { pad.locked = false; setStage(stage + 1); }, 1300);
-        } else {
-          const prog = progressOf(camp);
-          prog[letter] = Math.max(prog[letter] || 0, r.stars);
-          save();
-          finished(r.stars);
-        }
+        bubble(pick(PRAISE), pick(PRAISE));
+        pad.locked = true;
+        setTimeout(() => { pad.locked = false; setStage(stage + 1); }, 1400);
       } else {
         fails++;
         const tip = TIPS[r.tips[0]] || TIPS.shape;
@@ -462,32 +515,78 @@
         pad.locked = true;
         setTimeout(() => {
           pad.locked = false; pad.clear();
-          if (fails >= 3 && stage > 0) { bubble("Let's watch Blot do it, then try again.", 'Watch Blot!'); pad.playModel(); fails = 0; }
-        }, 1500);
+          if (fails >= 3) { bubble("Watch me first, then you try!", 'Watch Blot!'); pad.playModel(); fails = 0; }
+        }, 1600);
       }
     }
-    function finished(stars) {
+
+    // Full line: split into letters, score each, report a line percentage.
+    function checkLine(manual) {
+      clearTimeout(timer);
+      if (!pad.hasInk()) return;
+      const groups = GRADER.splitLetters(pad.unitStrokes());
+      const exampleEnd = pad.ghostDx + model.box.x1 + 0.25;
+      const example = groups.filter((g) => g.x0 < exampleEnd);
+      const own = groups.filter((g) => g.x0 >= exampleEnd);
+      const room = pad.slots(model.box.w, LETTER_GAP) - 1;
+      const want = Math.max(3, room - 2);
+      if (own.length < want && !manual) return;
+      if (own.length < Math.min(3, want)) { const t = TIPS.fillLine; bubble(t[0], t[1]); return; }
+      const results = own.map((g) => ({ g, r: GRADER.grade(g.strokes, model, 'strict') }));
+      results.forEach(({ r }) => logAttempt(camp, letter, 'line', 3, r));
+      // Letters jammed together look like one wide blob.
+      const crowded = own.some((g) => g.x1 - g.x0 > model.box.w * 1.75);
+      let pct = Math.round(results.reduce((t, x) => t + x.r.score, 0) / results.length);
+      if (own.length < want) pct = Math.round(pct * own.length / want);   // a short line can't score full marks
+      const stars = pct >= 90 ? 3 : pct >= 80 ? 2 : pct >= 65 ? 1 : 0;
+      pad.setMarks(own.map((g, k) => ({ x0: g.x0, x1: g.x1, good: results[k].r.score >= 78, label: me.level === 'listen' ? '' : results[k].r.score + '' })).concat(
+        example.map((g) => ({ x0: g.x0, x1: g.x1, good: true, label: '' }))));
+      pad.locked = true;
+      // Most common problem across the line
+      const count = {};
+      results.forEach(({ r }) => r.tips.forEach((t, k) => { if (k === 0) count[t] = (count[t] || 0) + 1; }));
+      let top = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+      if (crowded) top = 'spacing';
+      const good = results.filter((x) => x.r.score >= 78).length;
+      $('#fb').innerHTML = `<div class="score big">${pct}%</div>${starsHTML(stars)}<div class="chip sk good">${good} of ${results.length} <span class="textonly">letters look great</span></div>` +
+        (top ? `<div class="chip sk2 fix">${TIPS[top][1]}</div>` : '');
+      lineNo++;
+      const prog = progressOf(camp);
+      prog[letter] = Math.max(prog[letter] || 0, stars);
+      me.best = me.best || {};
+      me.best[camp + ':' + letter] = Math.max(me.best[camp + ':' + letter] || 0, pct);
+      save();
+      const passed = pct >= 78 + (window.GRADER_PASS_SHIFT || 0);
+      const head = pct >= 90 ? 'Whoa, amazing line!' : passed ? 'Nice line!' : 'Good try!';
+      const tipText = top ? TIPS[top][0] : '';
+      bubble(`${pct}%! ${head} ${tipText}`.trim(), `${pct}%! ${head}`, `${pct} percent! ${head} ${passed ? '' : tipText}`);
+      if (me.level === 'read') say(speech);
       const idx = i.letters.indexOf(letter), next = i.letters[idx + 1];
-      say(`${PRAISE[0]} You wrote ${letterName(letter)}! ${stars === 3 ? 'Three stars!' : ''}`);
-      modal(`${ICON.blot(80)}<h2>${letter} is back on the signs!</h2>${starsHTML(stars)}
-        <div class="row"><button class="sk" data-a="again">${ICON.undo}<span class="textonly">Again</span></button>
-        ${next ? `<button class="sk2 primary" data-a="next">Next: ${next}</button>` : `<button class="sk2 primary" data-a="island">${i.name}</button>`}</div>`,
-        (el, close) => {
-          el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
-            close();
-            if (b.dataset.a === 'again') setStage(3);
-            else if (b.dataset.a === 'next') practice(camp, id, next);
-            else island(camp, id);
-          });
-        });
+      setTimeout(() => modal(`${ICON.blot(70)}<h2>${head}</h2>
+        <div class="score big">${pct}%</div>${starsHTML(stars)}
+        <p class="sub textonly">${good} of ${results.length} letters look great.${top ? ' ' + esc(TIPS[top][0]) : ''}</p>
+        <div class="row">
+          <button class="sk ${passed ? '' : 'primary'}" data-a="again">${ICON.undo}<span class="textonly">Another line</span></button>
+          ${passed ? (next ? `<button class="sk2 primary" data-a="next">Next: ${next}</button>` : `<button class="sk2 primary" data-a="island">${i.name}</button>`) : `<button class="sk2" data-a="island">${i.name}</button>`}
+        </div>`,
+        (el, close) => el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
+          close();
+          if (b.dataset.a === 'again') { pad.locked = false; setStage(3); }
+          else if (b.dataset.a === 'next') practice(camp, id, next);
+          else island(camp, id);
+        })), 1800);
     }
     $('#back').onclick = () => island(camp, id);
-    $('#watch').onclick = () => { pad.clear(); pad.playModel(); say(model.steps.join(' ')); };
+    $('#watch').onclick = () => {
+      if (!pad) return;
+      if (STAGES[stage].ghost !== 'line') pad.clear();
+      pad.playModel(); say(model.steps.join(' '));
+    };
     $('#hear').onclick = () => say(speech, $('#say'));
     $('#undo').onclick = () => { clearTimeout(timer); pad.undo(); };
     $('#clear').onclick = () => { clearTimeout(timer); pad.clear(); };
-    $('#done').onclick = check;
-    requestAnimationFrame(() => setStage(0));
+    $('#done').onclick = () => STAGES[stage].ghost === 'line' ? checkLine(true) : checkBig();
+    setStage(0);
   }
 
   // ---------- 6. Boss: Rune Caster ----------
@@ -538,10 +637,10 @@
       clearTimeout(timer);
       if (busy || !pad.hasInk()) return;
       busy = true;
-      const r = GRADER.grade(pad.unitStrokes(), set[letter], 3);
+      const r = GRADER.grade(pad.unitStrokes(), set[letter], 'strict');
       logAttempt(camp, letter, 'boss', 3, r);
-      const dmg = r.ok ? r.stars : 0;
-      $('#fb').innerHTML = starsHTML(r.stars) + (r.ok ? `<span class="chip sk good">${dmg === 3 ? 'Critical hit!' : 'Hit!'}</span>` : `<span class="chip sk fix textonly">${(TIPS[r.tips[0]] || TIPS.shape)[1]}</span>`);
+      const dmg = r.score >= 90 ? 3 : r.score >= 80 ? 2 : r.score >= 70 ? 1 : 0;
+      $('#fb').innerHTML = `<div class="score">${r.score}%</div>` + (dmg ? `<span class="chip sk good">${dmg === 3 ? 'Critical hit!' : 'Hit!'}</span>` : `<span class="chip sk fix textonly">${(TIPS[r.tips[0]] || TIPS.shape)[1]}</span>`);
       const mon = $('#monster');
       if (dmg) {
         combo++; hp = Math.max(0, hp - dmg - (combo >= 3 ? 1 : 0));
