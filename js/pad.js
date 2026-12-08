@@ -184,6 +184,24 @@
     render() {
       if (!this.W) return;
       this.ctx.clearRect(0, 0, this.W, this.H);
+      // Spacing guide: a faint box for each letter's spot on the line.
+      if (this.slotGuides && this.model) {
+        const g = this.ctx, { count, step, from } = this.slotGuides, b = this.model.box;
+        g.save();
+        for (let k = from; k < count; k++) {
+          const dx = (this.ghostDx || 0) + k * step;
+          const [x0, y0] = this.toPx([b.x0 + dx - 0.08, Math.min(b.y0, 1) - 0.12]);
+          const [x1, y1] = this.toPx([b.x1 + dx + 0.08, Math.max(b.y1, 2) + 0.08]);
+          g.fillStyle = 'rgba(59,125,216,0.07)'; g.strokeStyle = 'rgba(59,125,216,0.38)';
+          g.lineWidth = 1.5; g.setLineDash([5, 5]);
+          g.beginPath(); g.roundRect ? g.roundRect(x0, y0, x1 - x0, y1 - y0, 8) : g.rect(x0, y0, x1 - x0, y1 - y0);
+          g.fill(); g.stroke();
+          g.setLineDash([]); g.fillStyle = 'rgba(59,125,216,0.6)';
+          g.font = `${Math.round(Math.max(12, this.U * 0.26))}px Patrick Hand, sans-serif`; g.textAlign = 'center';
+          g.fillText(String(k), (x0 + x1) / 2, this.oy + 2.85 * this.U);
+        }
+        g.restore();
+      }
       (this.marks || []).forEach((m) => {
         const g = this.ctx, [x0] = this.toPx([m.x0 - 0.12, 0]), [x1] = this.toPx([m.x1 + 0.12, 0]);
         g.fillStyle = m.good ? 'rgba(61,190,122,.22)' : 'rgba(255,159,67,.32)';

@@ -254,17 +254,21 @@
         <span class="seg"><button class="${data.kidVoice !== false ? 'on' : ''}" data-kid="1">Kid voice</button><button class="${data.kidVoice === false ? 'on' : ''}" data-kid="0">Grown-up</button></span>
         <button class="sk go" id="testvoice">${ICON.speaker} Test</button>
         <span class="spacer"></span>
+        <span class="row" style="font-size:21px">Spacing guides
+          <span class="seg"><button class="${data.spacingGuides !== false ? 'on' : ''}" data-space="1">On</button><button class="${data.spacingGuides === false ? 'on' : ''}" data-space="0">Off</button></span></span>
         <span class="row" style="font-size:21px">Grading
           <span class="seg">${[['gentle', 'Gentle'], ['standard', 'Standard'], ['strict', 'Strict']].map(([v, l]) => `<button class="${(data.grading || 'standard') === v ? 'on' : ''}" data-grade="${v}">${l}</button>`).join('')}</span></span>
       </div>
       <div class="card sk" style="font-size:19px;line-height:1.35">
         <b>Voices.</b> For the most natural voice, download one on each iPad: Settings › Accessibility › Spoken Content › Voices › English, then pick a voice marked Premium or Enhanced (Ava and Zoe sound great). It will show up here.<br>
+        <b>Spacing guides.</b> When trace guides are off, faint numbered boxes show where each letter goes on the line. Turn them off once kids can space letters on their own.<br>
         <b>Grading.</b> Standard asks for 78% to pass a step or a line. Gentle asks for 70%, Strict for 84%.<br>
         <b>Reading levels.</b> Listen: no text, everything is read aloud and buttons are pictures. Read along: short text that lights up as it's read. Read: full text, speaker button for help.<br>
         <b>Starts in.</b> Kids already writing cursive can start on the Looping Coast. Picking Cursive opens that map.
       </div>`);
     $('#back').onclick = profiles;
     $('#voice').onchange = (e) => { data.voice = e.target.value; save(); };
+    app.querySelectorAll('[data-space]').forEach((b) => b.onclick = () => { data.spacingGuides = b.dataset.space === '1'; save(); teacher(); });
     app.querySelectorAll('[data-kid]').forEach((b) => b.onclick = () => { data.kidVoice = b.dataset.kid === '1'; save(); teacher(); });
     app.querySelectorAll('[data-grade]').forEach((b) => b.onclick = () => { data.grading = b.dataset.grade; applyGrading(); save(); teacher(); });
     $('#testvoice').onclick = () => say("Hi! I'm Blot. Let's write some letters together!");
@@ -503,6 +507,8 @@
     function applyGuides() {
       const { step, target } = lineInfo();
       pad.ghostRepeat = guides ? { count: target + 1, step } : null;
+      // Without trace guides, show where each letter goes (teacher can turn this off).
+      pad.slotGuides = !guides && data.spacingGuides !== false ? { count: target + 1, step, from: 1 } : null;
       pad.render();
       const b = $('#guides');
       b.innerHTML = `<span class="textonly">Trace guides: </span><b>${guides ? 'On' : 'Off'}</b>`;
