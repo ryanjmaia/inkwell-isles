@@ -604,8 +604,6 @@
       if (crowded) top = 'spacing';
       if (own.length < want - 1) top = 'fillLine';
       const good = results.filter((x) => x.r.score >= passMark()).length;
-      $('#fb').innerHTML = `<div class="score big">${pct}%</div>${starsHTML(stars)}<div class="chip sk good">${good} of ${results.length} <span class="textonly">letters look great</span></div>` +
-        (top ? `<div class="chip sk2 fix">${TIPS[top][1]}</div>` : '');
       lineNo++;
       const passed = pct >= passMark();
       // Only lines written without guides count toward stars and best score.
@@ -622,21 +620,30 @@
       bubble(`${pct}%! ${head} ${tipText}`.trim(), `${pct}%! ${head}`, `${pct} percent! ${head} ${passed ? '' : tipText}`);
       if (me.level === 'read') say(speech);
       const idx = i.letters.indexOf(letter), next = i.letters[idx + 1];
-      setTimeout(() => modal(`${ICON.blot(70)}<h2>${head}</h2>
-        <div class="score big">${pct}%</div>${starsHTML(stars)}
-        <p class="sub textonly">${good} of ${results.length} letters look great.${top ? ' ' + esc(TIPS[top][0]) : ''}</p>
-        <div class="row">
-          <button class="sk ${passed ? '' : 'primary'}" data-a="again">${ICON.undo}<span class="textonly">Another line</span></button>
-          ${guides && passed ? `<button class="sk2 primary" data-a="noguides"><span class="textonly">Try it with </span>guides off</button>` :
-            passed ? (next ? `<button class="sk2 primary" data-a="next">Next: ${next}</button>` : `<button class="sk2 primary" data-a="island">${i.name}</button>`) : `<button class="sk2" data-a="island">${i.name}</button>`}
-        </div>`,
-        (el, close) => el.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
-          close();
-          if (b.dataset.a === 'again') { pad.locked = false; setStage(3); }
-          else if (b.dataset.a === 'noguides') { guides = false; pad.locked = false; setStage(3); }
-          else if (b.dataset.a === 'next') practice(camp, id, next);
-          else island(camp, id);
-        })), 1800);
+      // Results sit under the line (no pop-up), so the colored letter scores stay visible.
+      const resultsHTML = `
+        <div class="results card sk2">
+          <div class="resnum"><div class="score big">${pct}%</div>${starsHTML(stars)}</div>
+          <div class="restext">
+            <div class="reshead">${head}${guides ? ' <span class="chip sk" style="font-size:17px">traced</span>' : ''}</div>
+            <div class="textonly">${good} of ${results.length} letters look great.${top ? ' ' + esc(TIPS[top][0]) : ''}</div>
+            ${me.level === 'listen' && top ? `<div class="chip sk2 fix">${TIPS[top][1]}</div>` : ''}
+          </div>
+          <div class="resbtns">
+            <button class="sk ${passed ? '' : 'primary'}" data-a="again">${ICON.undo}<span class="textonly">Another line</span></button>
+            ${guides && passed ? `<button class="sk2 primary" data-a="noguides"><span class="textonly">Try it with </span>guides off</button>` :
+              passed ? (next ? `<button class="sk2 primary" data-a="next">Next: ${next}</button>` : `<button class="sk2 primary" data-a="island">${i.name}</button>`) : `<button class="sk2" data-a="island">${i.name}</button>`}
+          </div>
+        </div>`;
+      $('#fb').innerHTML = resultsHTML;
+      app.classList.add('showing-results');   // tools hide; the next step is one of the buttons above
+      $('#fb').querySelectorAll('[data-a]').forEach((btn) => btn.onclick = () => {
+        app.classList.remove('showing-results');
+        if (btn.dataset.a === 'again') { pad.locked = false; setStage(3); }
+        else if (btn.dataset.a === 'noguides') { guides = false; pad.locked = false; setStage(3); }
+        else if (btn.dataset.a === 'next') practice(camp, id, next);
+        else island(camp, id);
+      });
     }
     $('#back').onclick = () => island(camp, id);
     $('#watch').onclick = () => {
