@@ -42,6 +42,12 @@
     const one = (p, q) => mean(p.map((x) => Math.min(...q.map((y) => Math.hypot(x[0] - y[0], x[1] - y[1])))));
     return Math.max(one(a, b), one(b, a));
   }
+  function normalizeAxes(pts) {
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys);
+    const w = Math.max(Math.max(...xs) - x0, 0.25), h = Math.max(Math.max(...ys) - y0, 0.25);
+    return pts.map(([x, y]) => [(x - x0) / w, (y - y0) / h]);
+  }
   function normalize(pts) {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const cx = mean(xs), cy = mean(ys);
@@ -53,8 +59,8 @@
   // (in line units, where 1 unit = the height of a small letter).
   // 'easy' is for tracing with a guide; 'strict' is for writing on your own.
   const LEVELS = {
-    easy:   { start: [0.16, 0.50], shape: [0.045, 0.13], end: [0.18, 0.55], line: [0.10, 0.42] },
-    strict: { start: [0.09, 0.36], shape: [0.032, 0.095], end: [0.11, 0.40], line: [0.06, 0.28] },
+    easy:   { start: [0.22, 0.62], shape: [0.055, 0.15], end: [0.26, 0.70], line: [0.17, 0.52], aspect: [0.35, 1.0] },
+    strict: { start: [0.15, 0.50], shape: [0.042, 0.12], end: [0.18, 0.55], line: [0.12, 0.42], aspect: [0.28, 0.85] },
   };
   const WEIGHTS = { start: 0.2, direction: 0.25, shape: 0.3, line: 0.25 };
   const ramp = (d, [good, bad]) => Math.max(0, Math.min(1, 1 - (d - good) / (bad - good)));
@@ -83,11 +89,20 @@
     const dirS = (fwd < 0.18 || fwd <= rev * 0.75) ? 1 : fwd <= rev ? 0.4 : 0;
 
     // 3. Shape: outline match (size-free) plus where the letter ends
-    const shapeD = chamfer(normalize(K), normalize(M));
+    // Outline match with width and height stretched to fit, so a round or
+    // slightly wide letter still matches; a separate gentle check on how
+    // wide vs tall it is catches letters that are squashed flat.
+    const shapeD = chamfer(normalizeAxes(K), normalizeAxes(M));
+    const aspect = (b) => Math.max(b.w, 0.15) / Math.max(b.h, 0.15);
+    const aspD = Math.abs(Math.log(aspect(kBox) / aspect(mBox)));
     const lastK = shifted[shifted.length - 1], lastM = model.strokes[model.strokes.length - 1];
     const e0 = lastK[lastK.length - 1], e1 = lastM[lastM.length - 1];
     const endD = Math.hypot(e0[0] - e1[0], e0[1] - e1[1]);
-    let shapeS = Math.min(ramp(shapeD, L.shape), ramp(endD, L.end));
+    // A closed letter (o) ends where it starts, so its end point says nothing new.
+    // ...but it must close up: the pen should finish near where it began.
+    const k0 = shifted[0][0], closeD = Math.hypot(e0[0] - k0[0], e0[1] - k0[1]);
+    let shapeS = model.closed ? Math.min(ramp(shapeD, L.shape), ramp(closeD, [0.3, 0.7])) : Math.min(ramp(shapeD, L.shape), ramp(endD, L.end));
+    shapeS *= 0.6 + 0.4 * ramp(aspD, L.aspect);
     const missing = strokes.length < model.strokes.length;
     if (missing) shapeS *= 0.5;
     else if (strokes.length > model.strokes.length + 1) shapeS *= 0.7;
@@ -119,7 +134,7 @@
     }
     const pass = (level === 'easy' ? 70 : 78) + (window.GRADER_PASS_SHIFT || 0);
     return { ok: score >= pass, score, stars, checks, tips,
-      detail: { startD, endD, fwd, rev, shapeD, topD, botD } };
+      detail: { startD, endD, fwd, rev, shapeD, aspD, topD, botD }, parts };
   }
 
   // Split a line of writing into letters. Kids write left to right, so strokes

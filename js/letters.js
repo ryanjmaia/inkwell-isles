@@ -66,7 +66,7 @@
   const print = {
     c: { strokes: [magicC()], word: 'cat',
          steps: ['Start just right of the top.', 'Go back and around, like a c.'] },
-    o: { strokes: [arc(CX, CY, RX, RY, -Math.PI / 2 - 0.15, -Math.PI / 2 - 0.15 - TAU + 0.02, 52)], word: 'octopus',
+    o: { closed: true, strokes: [arc(CX, CY, RX, RY, -Math.PI / 2 - 0.15, -Math.PI / 2 - 0.15 - TAU + 0.02, 52)], word: 'octopus',
          steps: ['Start at the top.', 'Go back and around, all the way.', 'Close it up at the top.'] },
     a: { strokes: [cUpDown(1.0, 2.0)], word: 'apple',
          steps: ['Make a Magic c.', 'Go up like a helicopter.', 'Come back down.'] },

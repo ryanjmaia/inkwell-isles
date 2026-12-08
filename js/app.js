@@ -412,7 +412,7 @@
 
   function practice(camp, id, letter) {
     const set = LETTERS[camp], model = set[letter], i = findIsland(camp, id);
-    let stage = 0, fails = 0, timer = null, pad = null, lineNo = 0, guides = null;
+    let stage = 0, fails = 0, timer = null, pad = null, lineNo = 0, guides = null, lastResults = null;
     const bestKey = camp + ':' + letter;
     const passMark = () => 78 + (window.GRADER_PASS_SHIFT || 0);
     const cursive = camp === 'cursive';
@@ -466,6 +466,7 @@
       old.replaceWith(c);
       pad = new WritingPad(c, lineMode ? {
         unit: LINE_UNIT, align: 'left',
+        onLockedTap: (x) => explainAt(x),
         onStrokeStart: () => clearTimeout(timer),
         onStrokeEnd: () => {
           clearTimeout(timer);
@@ -571,6 +572,22 @@
     }
 
     // Full line: split into letters, score each, report a line percentage.
+    // Tap a graded letter: show what it got right and what to fix.
+    function explainAt(x) {
+      if (!lastResults || !$('#explain')) return;
+      const k = lastResults.findIndex(({ g }) => x >= g.x0 - 0.2 && x <= g.x1 + 0.2);
+      if (k < 0) return;
+      const r = lastResults[k].r;
+      pad.marks.forEach((m) => { m.selected = false; });
+      const mark = pad.marks.find((m) => m.x0 === lastResults[k].g.x0);
+      if (mark) mark.selected = true;
+      pad.render();
+      const tip = r.tips.length ? TIPS[r.tips[0]] : null;
+      $('#explain').innerHTML = `<b>Letter ${k + 1}: ${r.score}%</b> ` +
+        (r.checks || []).map((c, j) => `<span class="chip ${j % 2 ? 'sk2' : 'sk'} ${c.ok ? 'good' : 'fix'}">${c.ok ? '✓' : '✗'} <span class="textonly">${CHECKNAME[c.key]}</span></span>`).join(' ') +
+        (tip ? ` <span class="textonly">${esc(tip[0])}</span>` : '');
+      say(tip ? `${r.score} percent. ${tip[0]}` : `${r.score} percent. That one looks great!`);
+    }
     function nudge() {
       const b = $('#padbox'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake');
       setTimeout(() => b.classList.remove('shake'), 500);
@@ -594,12 +611,13 @@
       let pct = Math.round(results.reduce((t, x) => t + x.r.score, 0) / results.length);
       if (own.length < want - 1) pct = Math.round(pct * own.length / want);   // a short line can't score full marks
       const stars = pct >= 90 ? 3 : pct >= 80 ? 2 : pct >= 65 ? 1 : 0;
+      lastResults = results;
       pad.setMarks(own.map((g, k) => ({ x0: g.x0, x1: g.x1, good: results[k].r.score >= passMark(), label: me.level === 'listen' ? '' : results[k].r.score + '' })).concat(
         example.map((g) => ({ x0: g.x0, x1: g.x1, good: true, label: '' }))));
       pad.locked = true;
       // Most common problem across the line
       const count = {};
-      results.forEach(({ r }) => r.tips.forEach((t, k) => { if (k === 0) count[t] = (count[t] || 0) + 1; }));
+      results.forEach(({ r }) => { if (r.score < passMark() && r.tips[0]) count[r.tips[0]] = (count[r.tips[0]] || 0) + 1; });
       let top = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
       if (crowded) top = 'spacing';
       if (own.length < want - 1) top = 'fillLine';
@@ -627,6 +645,7 @@
           <div class="restext">
             <div class="reshead">${head}${guides ? ' <span class="chip sk" style="font-size:17px">traced</span>' : ''}</div>
             <div class="textonly">${good} of ${results.length} letters look great.${top ? ' ' + esc(TIPS[top][0]) : ''}</div>
+            <div class="explain" id="explain"><span class="textonly">Tap any letter to see how it scored.</span></div>
             ${me.level === 'listen' && top ? `<div class="chip sk2 fix">${TIPS[top][1]}</div>` : ''}
           </div>
           <div class="resbtns">

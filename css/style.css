@@ -170,3 +170,5 @@ input[type=text] { font-family: inherit; font-size: 22px; padding: 8px 12px; bor
 .results .reshead { font-family: 'Gochi Hand', cursive; font-size: 30px; line-height: 1.05; }
 .results .resbtns { display: flex; gap: 10px; flex-wrap: wrap; }
 .showing-results #undo, .showing-results #clear, .showing-results #done { display: none; }
+.results .explain { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 19px; color: var(--muted); }
+.results .explain .chip { font-size: 17px; padding: 1px 10px; color: var(--ink); }

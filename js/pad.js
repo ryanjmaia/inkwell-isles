@@ -67,7 +67,12 @@
         return !this.penSeen;
       };
       c.addEventListener('pointerdown', (e) => {
-        if (!accept(e) || this.locked) return;
+        if (this.locked) {
+          // After a line is graded, taps (pencil or finger) pick a letter to explain.
+          if (this.opts.onLockedTap && !this.anim) this.opts.onLockedTap(this.toUnits(pos(e))[0]);
+          return;
+        }
+        if (!accept(e)) return;
         e.preventDefault();
         try { c.setPointerCapture(e.pointerId); } catch (err) {}
         this.pid = e.pointerId;
@@ -182,6 +187,8 @@
       (this.marks || []).forEach((m) => {
         const g = this.ctx, [x0] = this.toPx([m.x0 - 0.12, 0]), [x1] = this.toPx([m.x1 + 0.12, 0]);
         g.fillStyle = m.good ? 'rgba(61,190,122,.22)' : 'rgba(255,159,67,.32)';
+        if (m.selected) { g.save(); g.strokeStyle = '#1a1a1a'; g.lineWidth = 3; g.setLineDash([6, 5]);
+          g.strokeRect(x0, this.oy - 0.25 * this.U, x1 - x0, 3.3 * this.U); g.restore(); }
         g.beginPath(); g.roundRect ? g.roundRect(x0, this.oy - 0.25 * this.U, x1 - x0, 3.3 * this.U, 10) : g.rect(x0, this.oy - 0.25 * this.U, x1 - x0, 3.3 * this.U); g.fill();
         if (m.label) {
           g.fillStyle = '#1a1a1a'; g.font = `${Math.round(Math.max(15, this.U * 0.3))}px Patrick Hand, sans-serif`; g.textAlign = 'center';
